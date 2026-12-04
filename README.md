@@ -41,7 +41,16 @@ uint8_t* zircon_get_text_ptr(void);      // 16 KiB shared text buffer
 uint32_t zircon_get_text_capacity(void);
 uint32_t zircon_disasm(uint32_t word, uint32_t pc);        // writes one line to the text buffer, returns its length
 int32_t zircon_assemble(uint32_t src_len, uint32_t base);  // see below
+
+// 0.3.0
+void zircon_set_reg(uint32_t idx, uint32_t val);  // x1..x31; x0 and idx >= 32 are ignored
+int32_t zircon_add_breakpoint(uint32_t addr);     // 1 on success (or already set), 0 when all 16 slots are used
+int32_t zircon_remove_breakpoint(uint32_t addr);  // 1 if removed, 0 if not present
+void zircon_clear_breakpoints(void);
+int32_t zircon_hit_breakpoint(void);              // 1 if the last zircon_run stopped at a breakpoint
 ```
+
+`zircon_run` checks the breakpoint table before each instruction and stops without executing the instruction at a breakpoint PC. Calling `zircon_run` again from that PC stops immediately, so to continue either remove the breakpoint or execute one instruction with `zircon_step` first.
 
 `zircon_assemble` reads `src_len` bytes of assembly from the text buffer and writes the image into RAM at `base`. On success it returns the image size, sets the PC to `base`, clears any halt state and empties the step-back history. On failure it returns the negated length of a `line N: message` diagnostic that it places in the text buffer, and RAM is left untouched.
 
@@ -82,13 +91,14 @@ A three-pass assembler supports labels, ABI register names, `#`, `;` and `//` co
 
 ```text
 zircon                                  run the built-in demo program
-zircon run <file> [--base ADDR] [--max-steps N] [--json] [--trace]
+zircon run <file> [--base ADDR] [--max-steps N] [--break ADDR] [--reg R=VAL] [--json] [--trace]
 zircon asm <file.s> -o <out.bin> [--base ADDR]
 zircon disasm <file> [--base ADDR] [--json]
 zircon version
+zircon help
 ```
 
-Files ending in `.s` are assembled first; anything else is loaded as a raw little-endian image. `run` exits with 0 when the program stops on `ecall`/`ebreak`, 1 on a fault and 3 when the step limit is reached; usage, input and assembly errors exit with 2.
+Files ending in `.s` or `.S` are assembled first; anything else is loaded as a raw little-endian image. `--break ADDR` (repeatable, up to 16) stops before the instruction at `ADDR`; `--reg R=VAL` seeds a register by number (`x5`) or ABI name (`t0`, `sp`) before the run. `run` exits with 0 when the program stops on `ecall`/`ebreak`, 1 on a fault, 3 when the step limit is reached and 4 at a breakpoint (`"status":"breakpoint"` in JSON); usage, input and assembly errors exit with 2.
 
 ```console
 $ zig build -Doptimize=ReleaseSmall
@@ -117,7 +127,7 @@ $ ./zig-out/bin/zircon disasm sort.bin | head -5
 00000010:  02905863  bge x0, x9, 0x40
 
 $ ./zig-out/bin/zircon run sort.bin --json
-{"version":"0.2.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
+{"version":"0.3.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
 ```
 
 `--trace` prints each instruction before it executes; `disasm --json` emits an array of `{"addr","word","asm"}` objects.
