@@ -2,7 +2,7 @@
 
 [English](README.md) · [라이선스](LICENSE) · [라이브 워크벤치](https://omakasekim.github.io/zircon/)
 
-Zircon은 libc 임포트가 일체 없는 베어메탈 RISC-V (RV32I) 유저 모드 명령어 에뮬레이터이자 양방향 파이프라인 스텝퍼입니다. 컴팩트한(4 KB 미만, 3.1 KB) 단일 자립형 WebAssembly 아티팩트(`-target wasm32-freestanding -O ReleaseSmall`)로 직접 컴파일됩니다.
+Zircon은 libc 임포트가 일체 없는 베어메탈 RISC-V (RV32IM) 유저 모드 명령어 에뮬레이터이자 양방향 파이프라인 스텝퍼입니다. 약 25 KB 크기의 단일 자립형 WebAssembly 아티팩트(`wasm32-freestanding`, `ReleaseSmall`)로 직접 컴파일됩니다.
 
 ## 아키텍처 개요
 
@@ -27,14 +27,15 @@ uint32_t zircon_get_reg(uint32_t idx);
 
 ## 빌드 및 검증
 
-Zig 0.13.0 이상이 필요합니다:
+Zig 0.17.1이 필요합니다 (CI와 동일한 버전):
 
 ```bash
 # 단위 테스트 실행
 zig build test
 
-# 자립형 WebAssembly 바이너리 빌드 (3.1 KB)
-zig build -Doptimize=ReleaseSmall -Dtarget=wasm32-freestanding
+# 네이티브 CLI(zig-out/bin/zircon)와 WebAssembly 아티팩트(zig-out/bin/zircon.wasm, 약 25 KB) 빌드
+# WebAssembly 모듈은 항상 wasm32-freestanding / ReleaseSmall로 컴파일됩니다
+zig build -Doptimize=ReleaseSmall
 ```
 
 ## 0.2.0 변경 사항
@@ -48,6 +49,11 @@ zig build test
 zig build -Doptimize=ReleaseSmall
 ./zig-out/bin/zircon run examples/sort.s --json
 ```
+
+## 0.3.0 변경 사항
+
+- PC 브레이크포인트(최대 16개): `zircon run --break ADDR`(반복 지정 가능, 브레이크포인트에서 정지하면 종료 코드 `4`, JSON `"status":"breakpoint"`)와 `--reg NAME=VALUE`(`x0..x31` 및 `a0`, `t0`, `sp`, `ra` 같은 ABI 이름)로 레지스터 초기값을 지정할 수 있습니다.
+- 새 WebAssembly 익스포트: `zircon_set_reg`, `zircon_add_breakpoint`, `zircon_remove_breakpoint`, `zircon_clear_breakpoints`, `zircon_hit_breakpoint`. `zircon_run`은 브레이크포인트 PC의 명령어를 실행하기 전에 멈추므로, 이어서 실행하려면 브레이크포인트를 제거하거나 `zircon_step`으로 한 명령어를 먼저 실행하세요.
 
 ## 라이선스
 
