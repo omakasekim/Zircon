@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-22
+
+### Changed
+- Faster stepping: a step's history entry stores the old value of the one register the instruction writes (`Snapshot.rd`, `Snapshot.old_rd`) instead of the whole register file, and is written straight into the ring once the instruction is known to retire instead of being built on the stack and copied. Results, cycle counts and statistics are identical. Load/add/store/mul/branch loop on an Apple M-series laptop: `wasm32` ReleaseSmall in Node 16.3 -> 25.2 M instructions/s; native ReleaseFast about 31 -> 41 M/s (median of 7 interleaved runs on a busy machine). The WASM module shrank from 26,072 to 26,017 bytes.
+- Step back undoes what instructions changed. A register edited with `zircon_set_reg` (or `CPU.writeReg`) between steps now keeps its edited value when stepping back past it, the same as RAM edited with `zircon_load_byte` always did; before, the whole register file from the step's start was restored. `CPU.saveSnapshot` still records and restores the whole register file (`Snapshot.full_regs`).
+
+### Added
+- Randomized step-back test over 40 random instruction streams (loads, stores, faults, ecall/ebreak) that checks the full machine state, RAM included, at every step back; and a test for `saveSnapshot`.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

@@ -405,6 +405,69 @@ test "replaying after step back reproduces the original run" {
     try testing.expectEqual(final, stateHash(c));
 }
 
+test "step back undoes random instruction streams exactly, faults included" {
+    const c = try newCpu();
+    defer testing.allocator.destroy(c);
+    var prng = std.Random.DefaultPrng.init(0x21C0);
+    const r = prng.random();
+    var hashes: [cpu.MAX_HISTORY]u64 = undefined;
+    for (0..40) |_| {
+        c.reset();
+        // Random words, mostly legal; registers hold small addresses so
+        // loads and stores land in RAM, with a few wild values for faults.
+        var i: usize = 0;
+        while (i < 1024) : (i += 4) {
+            var word = r.int(u32);
+            if (r.uintLessThan(u8, 4) == 0) word = (word & ~@as(u32, 0x7F)) | 0x13; // addi family
+            std.mem.writeInt(u32, c.ram[i..][0..4], word, .little);
+        }
+        for (1..32) |reg| c.regs[reg] = if (r.uintLessThan(u8, 8) == 0) r.int(u32) else 0x4000 + 4 * r.uintLessThan(u32, 1024);
+        var n: usize = 0;
+        var attempts: usize = 0;
+        while (n < cpu.MAX_HISTORY and attempts < 4 * cpu.MAX_HISTORY) : (attempts += 1) {
+            const h = stateHash(c);
+            const retired = c.step() catch false;
+            if (c.halted) {
+                // Faults and ecall/ebreak: undo the stop, then skip the word.
+                if (retired) {
+                    hashes[n] = h;
+                    n += 1;
+                }
+                try testing.expect(c.stepBack());
+                if (retired) n -= 1;
+                try testing.expectEqual(h, stateHash(c));
+                c.pc = (c.pc +% 4) & 0x3FC;
+                continue;
+            }
+            hashes[n] = h;
+            n += 1;
+            if (c.pc >= 1024) c.pc &= 0x3FC;
+        }
+        while (n > 0) {
+            n -= 1;
+            try testing.expect(c.stepBack());
+            try testing.expectEqual(hashes[n], stateHash(c));
+        }
+    }
+}
+
+test "saveSnapshot restores the whole register file" {
+    const c = try newCpu();
+    defer testing.allocator.destroy(c);
+    try assemble(c, "addi x1, x0, 5\naddi x2, x0, 6\necall");
+    c.regs[7] = 77;
+    c.saveSnapshot();
+    c.regs[7] = 1;
+    c.regs[9] = 2;
+    try testing.expect(try c.step());
+    try testing.expect(c.stepBack());
+    try testing.expectEqual(@as(u32, 0), c.readReg(1));
+    try testing.expectEqual(@as(u32, 1), c.readReg(7));
+    try testing.expect(c.stepBack());
+    try testing.expectEqual(@as(u32, 77), c.readReg(7));
+    try testing.expectEqual(@as(u32, 0), c.readReg(9));
+}
+
 test "history ring keeps the most recent MAX_HISTORY steps" {
     const c = try newCpu();
     defer testing.allocator.destroy(c);

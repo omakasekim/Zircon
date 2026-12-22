@@ -132,5 +132,5 @@ eq(z.zircon_hit_breakpoint(), 0, "hit_breakpoint cleared");
 eq(z.zircon_get_reg(1), 42, "final reg after resume");
 z.zircon_clear_breakpoints();
 
-eq(z.zircon_get_version(), 0x000300, "version");
+eq(z.zircon_get_version(), 0x000400, "version");
 console.log(`wasm smoke test: ${checks} checks passed (${bytes.length} bytes, ${Object.keys(v010).length + Object.keys(v020).length + Object.keys(v030).length} exports)`);

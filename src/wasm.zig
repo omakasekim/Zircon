@@ -209,7 +209,7 @@ fn putSource(src: []const u8) u32 {
 
 test "wasm exports: assemble, run, statistics and step back" {
     zircon_init();
-    try testing.expectEqual(@as(u32, 0x000300), zircon_get_version());
+    try testing.expectEqual(@as(u32, 0x000400), zircon_get_version());
     const len = putSource(
         \\        li   x1, 5
         \\        li   x2, 0

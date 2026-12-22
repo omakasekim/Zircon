@@ -50,6 +50,12 @@ zig build -Doptimize=ReleaseSmall
 ./zig-out/bin/zircon run examples/sort.s --json
 ```
 
+## 0.4.0 변경 사항
+
+- 각 명령어가 레지스터 파일 전체 대신 자신이 쓴 레지스터 하나의 이전 값만 기록하고, 히스토리 항목을 링 버퍼에 바로 기록합니다. 결과, 사이클 수, 통계는 그대로입니다.
+- Node에서 실행한 `wasm32` 빌드 기준 초당 1630만 → 2520만 명령어 (Apple M 시리즈, 로드/덧셈/저장/곱셈/분기 루프).
+- 스텝 백은 명령어가 바꾼 것만 되돌립니다. 스텝 사이에 `zircon_set_reg`로 바꾼 레지스터는 (`zircon_load_byte`로 쓴 메모리처럼) 수정한 값을 유지합니다.
+
 ## 0.3.0 변경 사항
 
 - PC 브레이크포인트(최대 16개): `zircon run --break ADDR`(반복 지정 가능, 브레이크포인트에서 정지하면 종료 코드 `4`, JSON `"status":"breakpoint"`)와 `--reg NAME=VALUE`(`x0..x31` 및 `a0`, `t0`, `sp`, `ra` 같은 ABI 이름)로 레지스터 초기값을 지정할 수 있습니다.

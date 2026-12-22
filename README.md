@@ -8,7 +8,7 @@ A bare-metal RV32IM user-mode instruction emulator and bidirectional pipeline st
 
 - Zero Libc Imports: Runs in freestanding linear memory with zero external runtime dependencies; the module instantiates with an empty import object.
 - Unified Memory Layout: Linear memory doubles as RAM (64 KiB), register file (x0 through x31, PC), and execution state.
-- Bidirectional Stepper: A 256-entry snapshot ring buffer records registers, PC, counters, pipeline state and the bytes overwritten by each store, so stepping backward restores memory as well as registers.
+- Bidirectional Stepper: A 256-entry ring buffer records, for each retired instruction, the PC, the old value of the one register it wrote, counters, pipeline state and the bytes overwritten by a store, so stepping backward restores memory as well as registers. Step back undoes what instructions changed; registers set with `zircon_set_reg` and bytes poked with `zircon_load_byte` between steps keep their edited values.
 - Shared Instruction Table: `src/isa.zig` classifies and encodes every RV32IM, Zicsr and Zifencei instruction; the emulator, disassembler and assembler all use it, so they agree on which bit patterns are legal.
 - Pipeline Timing Model: Cycle counts come from a five-stage in-order pipeline model with hazard and forwarding statistics (see below).
 - Fixed-Size Allocations: The emulator, assembler (1024-label table) and disassembler operate within fixed buffers and never allocate.
@@ -73,6 +73,10 @@ zig build wasm-smoke
 
 The WebAssembly module is always compiled with `ReleaseSmall`, whatever `-Doptimize` says. A prebuilt copy is kept at the repository root as `zircon.wasm`.
 
+## What is new in 0.4.0
+
+Each step records only the register it writes instead of copying the whole register file, and writes its history entry straight into the ring instead of building it on the stack and copying it. Results, cycle counts and statistics are unchanged; a new randomized test steps back through random instruction streams (faults included) and checks the full machine state at every step. Measured on an Apple M-series laptop with a load/add/store/mul/branch loop: the shipped `wasm32` build in Node went from 16.3 to 25.2 million instructions per second, and a native ReleaseFast build from about 31 to about 41 (median of 7 interleaved runs on a busy machine).
+
 ## What is new in 0.2.0
 
 ### RV32M, counters, fences and precise traps
@@ -127,7 +131,7 @@ $ ./zig-out/bin/zircon disasm sort.bin | head -5
 00000010:  02905863  bge x0, x9, 0x40
 
 $ ./zig-out/bin/zircon run sort.bin --json
-{"version":"0.3.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
+{"version":"0.4.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
 ```
 
 `--trace` prints each instruction before it executes; `disasm --json` emits an array of `{"addr","word","asm"}` objects.

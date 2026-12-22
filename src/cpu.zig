@@ -5,9 +5,9 @@
 const std = @import("std");
 pub const isa = @import("isa.zig");
 
-pub const version = "0.3.0";
+pub const version = "0.4.0";
 pub const version_major: u32 = 0;
-pub const version_minor: u32 = 3;
+pub const version_minor: u32 = 4;
 pub const version_patch: u32 = 0;
 
 pub const RAM_SIZE: usize = 64 * 1024; // 64 KiB unified memory
@@ -145,7 +145,13 @@ pub const MemUndo = struct {
 
 pub const Snapshot = struct {
     pc: u32,
+    /// Whole register file; only meaningful when `full_regs` is set (by
+    /// `saveSnapshot`). Steps record just the one register they change.
     regs: [32]u32,
+    full_regs: bool = true,
+    /// Register written by the step and its previous value.
+    rd: u5 = 0,
+    old_rd: u32 = 0,
     cycles: u64,
     inst_count: u64,
     stats: Stats = .{},
@@ -271,9 +277,9 @@ pub const CPU = struct {
         if (self.history_len == 0) return false;
         self.history_head = (self.history_head + MAX_HISTORY - 1) % MAX_HISTORY;
         self.history_len -= 1;
-        const snap = self.history[self.history_head];
+        const snap = &self.history[self.history_head];
         self.pc = snap.pc;
-        self.regs = snap.regs;
+        if (snap.full_regs) self.regs = snap.regs else self.regs[snap.rd] = snap.old_rd;
         self.cycles = snap.cycles;
         self.inst_count = snap.inst_count;
         self.stats = snap.stats;
@@ -420,9 +426,11 @@ pub const CPU = struct {
         }
         if (self.pc & 3 != 0) return self.fault(.misaligned_fetch, self.pc);
 
-        var snap = self.capture();
+        var undo: MemUndo = .{};
         const raw = std.mem.readInt(u32, self.ram[self.pc..][0..4], .little);
         const inst = isa.decode(raw);
+        // The only register an instruction can change is rd.
+        const old_rd = self.regs[inst.rd];
         const pc = self.pc;
         var next_pc = pc +% 4;
         const r1 = self.readReg(inst.rs1);
@@ -508,7 +516,7 @@ pub const CPU = struct {
                     else => unreachable,
                 };
                 if (!inBounds(addr, size)) return self.fault(.access_fault, addr);
-                snap.undo = .{ .addr = addr, .old = self.readMem(addr, size) catch unreachable, .size = size };
+                undo = .{ .addr = addr, .old = self.readMem(addr, size) catch unreachable, .size = size };
                 self.rawWrite(addr, r2, size);
                 src1 = inst.rs1;
                 src2 = inst.rs2;
@@ -582,13 +590,28 @@ pub const CPU = struct {
         stats.load_use_stalls += stall;
         stats.flush_cycles += penalty;
 
+        // Record the pre-instruction state straight into the history ring,
+        // only once the instruction is known to retire. The register file is
+        // not copied: rd and its old value are enough to undo the step.
+        const slot = &self.history[self.history_head];
+        slot.pc = pc;
+        slot.full_regs = false;
+        slot.rd = inst.rd;
+        slot.old_rd = old_rd;
+        slot.cycles = self.cycles;
+        slot.inst_count = self.inst_count;
+        slot.stats = self.stats;
+        slot.pipe = self.pipe;
+        slot.undo = undo;
+        self.history_head = (self.history_head + 1) % MAX_HISTORY;
+        if (self.history_len < MAX_HISTORY) self.history_len += 1;
+
         self.pipe = .{
             .last_ex = ex + penalty,
             .p1 = .{ .rd = dest, .ex_cycle = ex, .is_load = isa.kind(inst.op) == .load },
             .p2 = p1,
         };
         self.stats = stats;
-        self.pushSnapshot(snap);
         self.pc = next_pc;
         self.cycles += 1 + stall + penalty;
         self.inst_count += 1;
