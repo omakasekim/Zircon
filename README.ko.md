@@ -2,14 +2,14 @@
 
 [English](README.md) · [라이선스](LICENSE) · [라이브 워크벤치](https://omakasekim.github.io/zircon/)
 
-Zircon은 libc 임포트가 일체 없는 베어메탈 RISC-V (RV32IM) 유저 모드 명령어 에뮬레이터이자 양방향 파이프라인 스텝퍼입니다. 약 25 KB 크기의 단일 자립형 WebAssembly 아티팩트(`wasm32-freestanding`, `ReleaseSmall`)로 직접 컴파일됩니다.
+Zircon은 libc 임포트가 일체 없는 베어메탈 RISC-V (RV32IM) 유저 모드 명령어 에뮬레이터이자 양방향 파이프라인 스텝퍼입니다. 약 26 KB 크기의 단일 자립형 WebAssembly 아티팩트(`wasm32-freestanding`, `ReleaseSmall`)로 직접 컴파일됩니다.
 
 ## 아키텍처 개요
 
 - **Libc 제로 임포트**: 외부 런타임 종속성 없이 자립형 선형 메모리 내에서 100% 독립 실행됩니다.
 - **통합 메모리 레이아웃**: 단일 선형 메모리가 RAM (64 KiB), 32개 범용 레지스터 파일(x0~x31, PC) 및 실행 상태 머신 역할을 겸합니다.
 - **양방향 스텝퍼 (Time-Travel Debugging)**: 원형 스냅샷 링 버퍼를 통해 사이클 단위의 이전 실행 상태를 보존하여, 즉각적인 앞뒤 스크러빙 및 디버깅을 지원합니다.
-- **Comptime 명령어 디코더**: 옵코드 포맷과 점프 분기 필드가 Zig 컴파일 타임에 정적 룩업 매트릭스로 즉시 디코딩됩니다.
+- **공유 명령어 테이블**: `src/isa.zig` 하나가 RV32IM, Zicsr, Zifencei 명령어를 분류하고 인코딩하며, 에뮬레이터·디스어셈블러·어셈블러가 모두 이를 사용합니다.
 - **고정 크기 메모리 보장**: 사전 할당된 정적 버퍼 내에서만 동작하여 실행 중 OOM(Out of Memory) 결함이 발생하지 않습니다.
 
 ## WebAssembly C-ABI 인터페이스
@@ -33,10 +33,17 @@ Zig 0.17.1이 필요합니다 (CI와 동일한 버전):
 # 단위 테스트 실행
 zig build test
 
-# 네이티브 CLI(zig-out/bin/zircon)와 WebAssembly 아티팩트(zig-out/bin/zircon.wasm, 약 25 KB) 빌드
+# 네이티브 CLI(zig-out/bin/zircon)와 WebAssembly 아티팩트(zig-out/bin/zircon.wasm, 약 26 KB) 빌드
 # WebAssembly 모듈은 항상 wasm32-freestanding / ReleaseSmall로 컴파일됩니다
 zig build -Doptimize=ReleaseSmall
 ```
+
+## 다음 릴리스(미출시)
+
+- 코드 안의 정렬 패딩을 `nop`으로 채웁니다. 전에는 `.align`을 지나 실행하면 0 워드에서 불법 명령어로 멈췄습니다. `.data`나 `.text*`가 아닌 `.section` 뒤에서는 그대로 0입니다.
+- 0으로 시작하는 숫자는 GNU as와 LLVM처럼 8진수입니다(`010` = 8).
+- `zircon asm`은 소스 파일이나 `.s` 파일 위에 결과를 쓰지 않습니다. `--reg`는 `fp`와 음수를 받습니다. 출력 쓰기 실패는 한 줄 메시지와 종료 코드 2로 끝납니다.
+- `zircon_init` 전에 부른 `zircon_set_pc`가 첫 스텝에서 지워지지 않습니다.
 
 ## 0.2.0 변경 사항
 

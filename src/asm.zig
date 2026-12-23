@@ -34,6 +34,9 @@ pub const Assembler = struct {
     pc: u32 = 0,
     base: u32 = 0,
     out: []u8 = &.{},
+    /// Whether the current section holds code, so alignment padding must be
+    /// executable.
+    in_code: bool = true,
 
     /// Assembles `src` as if loaded at address `base` and writes the image to
     /// `out` (which represents addresses `base .. base + out.len`). Returns the
@@ -47,6 +50,7 @@ pub const Assembler = struct {
         for ([_]Pass{ .scan, .check, .emit }) |p| {
             self.pass = p;
             self.pc = base;
+            self.in_code = true;
             var line_no: u32 = 0;
             var it = std.mem.splitScalar(u8, src, '\n');
             while (it.next()) |line_text| {
@@ -551,14 +555,40 @@ pub const Assembler = struct {
                 if (n < 0 or n > 16) return self.fail("alignment exponent out of range (0..16)");
                 break :blk @as(u32, 1) << @intCast(n);
             };
-            const pad = (boundary - (self.pc & (boundary - 1))) & (boundary - 1);
-            return self.fill(pad);
+            const padding = (boundary - (self.pc & (boundary - 1))) & (boundary - 1);
+            return self.pad(padding);
         }
-        const ignored = [_][]const u8{ ".text", ".data", ".section", ".globl", ".global", ".option", ".file", ".type", ".size" };
+        // Everything lands in one image in source order; sections only decide
+        // how alignment is padded.
+        if (eql(u8, name, ".text")) {
+            self.in_code = true;
+            return;
+        }
+        if (eql(u8, name, ".data")) {
+            self.in_code = false;
+            return;
+        }
+        if (eql(u8, name, ".section")) {
+            const section = if (ops.len > 0) ops[0] else "";
+            self.in_code = eql(u8, section, ".text") or std.mem.startsWith(u8, section, ".text.");
+            return;
+        }
+        const ignored = [_][]const u8{ ".globl", ".global", ".option", ".file", ".type", ".size" };
         for (ignored) |d| {
             if (eql(u8, name, d)) return;
         }
         return self.fail("unknown directive");
+    }
+
+    /// Alignment padding: zeros in data; in code, zeros up to the next word
+    /// boundary and then `nop`s, so execution can fall through it.
+    fn pad(self: *Assembler, n: u32) Error!void {
+        if (!self.in_code) return self.fill(n);
+        const lead = @min(n, (0 -% self.pc) & 3);
+        try self.fill(lead);
+        var left = n - lead;
+        while (left >= 4) : (left -= 4) try self.data(isa.encodeI(.addi, 0, 0, 0), 4);
+        return self.fill(left);
     }
 
     fn fill(self: *Assembler, n: u32) Error!void {
@@ -574,8 +604,8 @@ fn appendByte(buf: []u8, len: *usize, c: u8) void {
     }
 }
 
-/// Parses an optionally signed decimal, `0x` hexadecimal, `0o` octal or `0b`
-/// binary integer. Returns null on malformed input or magnitudes above 2^40.
+/// Parses an optionally signed decimal, `0x` hexadecimal, `0b` binary, or
+/// `0o` or `0`-prefixed octal integer (`010` is 8, as in GNU as and LLVM). Returns null on malformed input or magnitudes above 2^40.
 pub fn parseNumber(tok: []const u8) ?i64 {
     var s = tok;
     var negative = false;
@@ -593,6 +623,7 @@ pub fn parseNumber(tok: []const u8) ?i64 {
         }
         if (radix != 10) s = s[2..];
     }
+    if (radix == 10 and s.len > 1 and s[0] == '0') radix = 8;
     if (s.len == 0) return null;
     var mag: u64 = 0;
     for (s) |c| {
@@ -836,6 +867,28 @@ test "errors carry the source line and leave output untouched" {
     try expectError("thisisaverylongmnemonic x1", 1, "unknown instruction or directive");
     // Branch out of range only becomes known once the label is resolved.
     try expectError("beq x0, x0, far\n.space 8000\nfar:", 1, "branch target out of range or misaligned");
+}
+
+test "alignment padding in code executes as nops" {
+    try expectWords(
+        \\li a0, 1
+        \\.align 4
+        \\ebreak
+    , 0, &.{ isa.encodeI(.addi, 10, 0, 1), 0x13, 0x13, 0x13, isa.encoded_ebreak });
+    // After a stray byte: zeros up to the next word, then nops.
+    try expectWords(".byte 1\n.balign 8\nnop", 0, &.{ 1, 0x13, 0x13 });
+    // Data sections pad with zeros, and `.text` switches back.
+    try expectWords(".data\n.word 1\n.balign 16\n.word 2", 0, &.{ 1, 0, 0, 0, 2 });
+    try expectWords(".section .rodata\n.word 1\n.balign 8\n.word 2", 0, &.{ 1, 0, 2 });
+    try expectWords(".data\n.word 1\n.text\n.balign 8\nnop", 0, &.{ 1, 0x13, 0x13 });
+    try expectWords(".section .text.hot\nnop\n.balign 8\nnop", 0, &.{ 0x13, 0x13, 0x13 });
+}
+
+test "a leading zero means octal, as in GNU as and LLVM" {
+    try testing.expectEqual(@as(?i64, 8), parseNumber("010"));
+    try testing.expectEqual(@as(?i64, -511), parseNumber("-0777"));
+    try testing.expectEqual(@as(?i64, 0), parseNumber("00"));
+    try testing.expectEqual(@as(?i64, null), parseNumber("08"));
 }
 
 test "number parsing" {

@@ -60,6 +60,7 @@ pub export fn zircon_get_pc() u32 {
 }
 
 pub export fn zircon_set_pc(new_pc: u32) void {
+    ensureInit();
     global_cpu.pc = new_pc;
 }
 
@@ -281,6 +282,14 @@ test "wasm exports: reset without init keeps loaded bytes" {
     try testing.expectEqual(@as(i32, -1), zircon_load_byte(cpu.RAM_SIZE, 0));
     try testing.expectEqual(@as(i32, 1), zircon_step());
     try testing.expectEqual(@as(u32, 0x73), zircon_get_trap_code());
+}
+
+test "wasm exports: a pc set before the first init survives" {
+    initialized = false;
+    zircon_set_pc(0x40);
+    try testing.expectEqual(@as(i32, 0), zircon_load_byte(0x40, 0x73));
+    try testing.expectEqual(@as(i32, 1), zircon_step());
+    try testing.expectEqual(@as(u32, 0x44), zircon_get_pc());
 }
 
 test "wasm exports: register seeding and breakpoints" {

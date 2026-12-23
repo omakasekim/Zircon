@@ -2,7 +2,7 @@
 
 Freestanding RISC-V (RV32IM) Micro-Emulator & Stepper
 
-A bare-metal RV32IM user-mode instruction emulator and bidirectional pipeline stepper compiled directly to a compact (about 25 KB) freestanding WebAssembly artifact with zero imports (`wasm32-freestanding`, `ReleaseSmall`). It powers the workbench at [omakasekim.github.io/zircon](https://omakasekim.github.io/zircon/).
+A bare-metal RV32IM user-mode instruction emulator and bidirectional pipeline stepper compiled directly to a compact (about 26 KB) freestanding WebAssembly artifact with zero imports (`wasm32-freestanding`, `ReleaseSmall`). It powers the workbench at [omakasekim.github.io/zircon](https://omakasekim.github.io/zircon/).
 
 ## Architecture
 
@@ -73,6 +73,16 @@ zig build wasm-smoke
 
 The WebAssembly module is always compiled with `ReleaseSmall`, whatever `-Doptimize` says. A prebuilt copy is kept at the repository root as `zircon.wasm`.
 
+## Unreleased
+
+- Alignment padding in code is made of `nop`s, so a program can fall through `.align` (it used to hit zero words and stop with an illegal-instruction fault). After `.data` or a `.section` other than `.text*` it is still zeros.
+- A leading zero in a number means octal (`010` is 8), as in GNU as and LLVM; it was silently read as decimal.
+- `zircon asm` refuses to write its image over the source file, over a link to it, or to any `.s` file.
+- `--reg` accepts `fp` and negative values (`--reg a0=-1`). Output that cannot be written (`zircon run --trace | head -1`) ends with one message and exit status 2 instead of a stack trace.
+- `zircon_set_pc` before `zircon_init` is no longer undone by the first `zircon_step`.
+
+The assembler was compared with `llvm-mc` on 1,200 random programs and the core with a second emulator written in Python on 150,000 random instructions; apart from equivalent `li` expansions there were no differences.
+
 ## What is new in 0.4.0
 
 Each step records only the register it writes instead of copying the whole register file, and writes its history entry straight into the ring instead of building it on the stack and copying it. Results, cycle counts and statistics are unchanged; a new randomized test steps back through random instruction streams (faults included) and checks the full machine state at every step. Measured on an Apple M-series laptop with a load/add/store/mul/branch loop: the shipped `wasm32` build in Node went from 16.3 to 25.2 million instructions per second, and a native ReleaseFast build from about 31 to about 41 (median of 7 interleaved runs on a busy machine).
@@ -89,7 +99,7 @@ The core now implements the RV32M multiply/divide extension with the specificati
 
 ### Assembler and disassembler
 
-A three-pass assembler supports labels, ABI register names, `#`, `;` and `//` comments, `.word`, `.half`, `.byte`, `.space`, `.align` and `.balign`, and the pseudo-instructions `nop`, `li`, `la`, `mv`, `not`, `neg`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `blez`, `bgez`, `bltz`, `bgtz`, `bgt`, `ble`, `bgtu`, `bleu`, `j`, `jr`, `ret`, `call`, `tail`, `rdcycle[h]`, `rdtime[h]`, `rdinstret[h]`, `csrr` and `csrw`. The disassembler prints canonical forms with absolute branch targets and `.word` for anything illegal; a property test checks that 200,000 sampled words survive the disassemble-assemble round trip bit for bit.
+A three-pass assembler supports labels, ABI register names, `#`, `;` and `//` comments, `.word`, `.half`, `.byte`, `.space`, `.align` (a power of two exponent) and `.balign`, and the pseudo-instructions `nop`, `li`, `la`, `mv`, `not`, `neg`, `seqz`, `snez`, `sltz`, `sgtz`, `beqz`, `bnez`, `blez`, `bgez`, `bltz`, `bgtz`, `bgt`, `ble`, `bgtu`, `bleu`, `j`, `jr`, `ret`, `call`, `tail`, `rdcycle[h]`, `rdtime[h]`, `rdinstret[h]`, `csrr` and `csrw`. The disassembler prints canonical forms with absolute branch targets and `.word` for anything illegal; a property test checks that 200,000 sampled words survive the disassemble-assemble round trip bit for bit.
 
 ### Command-line interface
 
@@ -102,7 +112,7 @@ zircon version
 zircon help
 ```
 
-Files ending in `.s` or `.S` are assembled first; anything else is loaded as a raw little-endian image. `--break ADDR` (repeatable, up to 16) stops before the instruction at `ADDR`; `--reg R=VAL` seeds a register by number (`x5`) or ABI name (`t0`, `sp`) before the run. `run` exits with 0 when the program stops on `ecall`/`ebreak`, 1 on a fault, 3 when the step limit is reached and 4 at a breakpoint (`"status":"breakpoint"` in JSON); usage, input and assembly errors exit with 2.
+Files ending in `.s` or `.S` are assembled first; anything else is loaded as a raw little-endian image. `--break ADDR` (repeatable, up to 16) stops before the instruction at `ADDR`; `--reg R=VAL` seeds a register by number (`x5`) or ABI name (`t0`, `sp`) before the run. `run` exits with 0 when the program stops on `ecall`/`ebreak`, 1 on a fault, 3 when the step limit is reached and 4 at a breakpoint (`"status":"breakpoint"` in JSON); usage, input, assembly and output errors exit with 2.
 
 ```console
 $ zig build -Doptimize=ReleaseSmall

@@ -61,15 +61,27 @@ pub fn main(init: std.process.Init) !void {
 
     const status = dispatch(io, arena, args, out, err) catch |e| blk: {
         switch (e) {
-            error.Usage => try err.writeAll(usage),
+            error.Usage => err.writeAll(usage) catch {},
             error.Reported => {},
-            else => try err.print("zircon: {s}\n", .{@errorName(e)}),
+            error.WriteFailed => {
+                writeFailed(err);
+                std.process.exit(2);
+            },
+            else => err.print("zircon: {s}\n", .{@errorName(e)}) catch {},
         }
         break :blk 2;
     };
-    try out.flush();
-    try err.flush();
+    out.flush() catch {
+        writeFailed(err);
+        std.process.exit(2);
+    };
+    err.flush() catch {};
     if (status != 0) std.process.exit(status);
+}
+
+fn writeFailed(err: *Writer) void {
+    err.writeAll("zircon: cannot write the output\n") catch {};
+    err.flush() catch {};
 }
 
 fn dispatch(io: Io, arena: std.mem.Allocator, args: []const [:0]const u8, out: *Writer, err: *Writer) !u8 {
@@ -102,15 +114,16 @@ fn eql(a: []const u8, b: []const u8) bool {
 }
 
 fn parseRegName(name: []const u8) ?u5 {
-    if (name.len >= 2 and (name[0] == 'x' or name[0] == 'X')) {
-        const n = std.fmt.parseInt(u8, name[1..], 10) catch return null;
-        if (n < 32) return @intCast(n);
-        return null;
-    }
-    for (isa.abi_names, 0..) |abi, i| {
-        if (std.ascii.eqlIgnoreCase(name, abi)) return @intCast(i);
-    }
-    return null;
+    var buf: [4]u8 = undefined;
+    if (name.len > buf.len) return null;
+    return isa.parseReg(std.ascii.lowerString(&buf, name));
+}
+
+/// A 32-bit register value, written as unsigned or as negative signed.
+fn parseRegValue(text: []const u8) ?u32 {
+    const v = std.fmt.parseInt(i64, text, 0) catch return null;
+    if (v < std.math.minInt(i32) or v > std.math.maxInt(u32)) return null;
+    return @truncate(@as(u64, @bitCast(v)));
 }
 
 fn parseOptions(args: []const [:0]const u8, err: *Writer) !Options {
@@ -139,7 +152,7 @@ fn parseOptions(args: []const [:0]const u8, err: *Writer) !Options {
             } else if (eql(a, "--reg")) {
                 const eq_pos = std.mem.indexOfScalar(u8, v, '=') orelse return report(err, "--reg expects NAME=VALUE: {s}\n", .{v});
                 const reg = parseRegName(v[0..eq_pos]) orelse return report(err, "unknown register in --reg: {s}\n", .{v[0..eq_pos]});
-                const val = std.fmt.parseInt(u32, v[eq_pos + 1 ..], 0) catch return report(err, "invalid value in --reg: {s}\n", .{v[eq_pos + 1 ..]});
+                const val = parseRegValue(v[eq_pos + 1 ..]) orelse return report(err, "invalid value in --reg: {s}\n", .{v[eq_pos + 1 ..]});
                 if (o.reg_init_count >= 32) return report(err, "too many --reg options\n", .{});
                 o.reg_inits[o.reg_init_count] = .{ .reg = reg, .val = val };
                 o.reg_init_count += 1;
@@ -187,9 +200,20 @@ fn loadImage(io: Io, arena: std.mem.Allocator, opts: Options, err: *Writer) ![]u
     return image[0..n];
 }
 
+/// True when both paths name the same existing file (also through links).
+fn sameFile(io: Io, a: []const u8, b: []const u8) bool {
+    const cwd = Io.Dir.cwd();
+    const sa = cwd.statFile(io, a, .{}) catch return false;
+    const sb = cwd.statFile(io, b, .{}) catch return false;
+    return sa.inode == sb.inode and sa.size == sb.size and std.meta.eql(sa.mtime, sb.mtime);
+}
+
 fn cmdAsm(io: Io, arena: std.mem.Allocator, opts: Options, out: *Writer, err: *Writer) !u8 {
     const dest = opts.out orelse return report(err, "asm needs -o <out.bin>\n", .{});
     if (!isSource(opts.path.?)) return report(err, "asm expects a .s source file\n", .{});
+    if (isSource(dest) or sameFile(io, opts.path.?, dest)) {
+        return report(err, "refusing to write the image over an assembly source: {s}\n", .{dest});
+    }
     const image = try loadImage(io, arena, opts, err);
     Io.Dir.cwd().writeFile(io, .{ .sub_path = dest, .data = image }) catch |e|
         return report(err, "cannot write {s}: {s}\n", .{ dest, @errorName(e) });
@@ -373,4 +397,46 @@ test "RV32I basic ALU and stepping" {
     try std.testing.expect(c.stepBack());
     try std.testing.expectEqual(@as(u32, 0), c.readReg(4));
     try std.testing.expectEqual(@as(u32, 30), c.readReg(3));
+}
+
+fn runCli(args: []const [:0]const u8, err_text: *std.Io.Writer.Allocating) !u8 {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(arena.allocator());
+    return dispatch(std.testing.io, arena.allocator(), args, &out.writer, &err_text.writer);
+}
+
+test "asm never writes over an assembly source" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source = "nop\nebreak\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.s", .data = source });
+    try tmp.dir.hardLink("a.s", tmp.dir, "alias.bin", io, .{});
+    var buf: [3][128]u8 = undefined;
+    const src = try std.fmt.bufPrintSentinel(&buf[0], ".zig-cache/tmp/{s}/a.s", .{tmp.sub_path}, 0);
+    const alias = try std.fmt.bufPrintSentinel(&buf[1], ".zig-cache/tmp/{s}/alias.bin", .{tmp.sub_path}, 0);
+    const good = try std.fmt.bufPrintSentinel(&buf[2], ".zig-cache/tmp/{s}/a.bin", .{tmp.sub_path}, 0);
+    var err: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer err.deinit();
+    try std.testing.expectError(error.Reported, runCli(&.{ "zircon", "asm", src, "-o", src }, &err));
+    try std.testing.expectError(error.Reported, runCli(&.{ "zircon", "asm", src, "-o", alias }, &err));
+    var got: [64]u8 = undefined;
+    try std.testing.expectEqualStrings(source, try tmp.dir.readFile(io, "a.s", &got));
+    try std.testing.expectEqual(@as(u8, 0), try runCli(&.{ "zircon", "asm", src, "-o", good }, &err));
+    // Overwriting an earlier output is fine.
+    try std.testing.expectEqual(@as(u8, 0), try runCli(&.{ "zircon", "asm", src, "-o", good }, &err));
+    try std.testing.expectEqual(@as(usize, 8), (try tmp.dir.readFile(io, "a.bin", &got)).len);
+}
+
+test "register options accept fp and negative values" {
+    var err: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer err.deinit();
+    const o = try parseOptions(&.{ "p.bin", "--reg", "fp=5", "--reg", "A0=-1", "--reg", "x31=0xffffffff" }, &err.writer);
+    try std.testing.expectEqual(RegInit{ .reg = 8, .val = 5 }, o.reg_inits[0]);
+    try std.testing.expectEqual(RegInit{ .reg = 10, .val = 0xffffffff }, o.reg_inits[1]);
+    try std.testing.expectEqual(RegInit{ .reg = 31, .val = 0xffffffff }, o.reg_inits[2]);
+    for ([_][:0]const u8{ "x32=1", "x1=4294967296", "x1=-2147483649", "x1=", "=1", "x1" }) |bad| {
+        try std.testing.expectError(error.Reported, parseOptions(&.{ "p.bin", "--reg", bad }, &err.writer));
+    }
 }

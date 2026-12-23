@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `.align`, `.p2align` and `.balign` padded code with zero words, which are illegal instructions: a program that ran through the padding faulted. Code is now padded with `nop` (zeros only up to the next word boundary); data sections (`.data`, or `.section` with a name outside `.text*`) keep zeros.
+- Numbers with a leading zero were read as decimal (`li a0, 010` gave 10). They are octal, as in GNU as and LLVM, and `08` is an error.
+- `zircon asm x.s -o x.s` replaced the source with the binary image. The assembler refuses `.s` outputs and any output that is the source file through a link.
+- `zircon_set_pc` before `zircon_init` was reset to 0 by the first `zircon_step`.
+- A closed output pipe (`zircon run --trace | head -1`) printed a Zig stack trace; it is now one message and exit status 2.
+
+### Added
+- `--reg` accepts `fp` and negative values.
+
+### Changed
+- `zircon.wasm` rebuilt (26,395 bytes).
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed
