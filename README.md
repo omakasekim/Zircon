@@ -141,7 +141,7 @@ $ ./zig-out/bin/zircon disasm sort.bin | head -5
 00000010:  02905863  bge x0, x9, 0x40
 
 $ ./zig-out/bin/zircon run sort.bin --json
-{"version":"0.4.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
+{"version":"0.5.0","status":"halted","trap":{"code":115,"name":"ecall","value":108},"pc":112,"instret":606,"cycles":889,"cpi":1.4670,"stats":{"load_use_stalls":78,"flush_cycles":205,"forwarded_operands":193,"branches":156,"branches_taken":97,"jumps":11,"loads":144,"stores":72,"muldiv":12},"regs":[0,0,0,0,0,160,0,300,112,0,93,887,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4294967196,3,0,0]}
 ```
 
 `--trace` prints each instruction before it executes; `disasm --json` emits an array of `{"addr","word","asm"}` objects.
