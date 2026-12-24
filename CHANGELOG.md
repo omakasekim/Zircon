@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-24
 
 ### Fixed
 - `.align`, `.p2align` and `.balign` padded code with zero words, which are illegal instructions: a program that ran through the padding faulted. Code is now padded with `nop` (zeros only up to the next word boundary); data sections (`.data`, or `.section` with a name outside `.text*`) keep zeros.

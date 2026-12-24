@@ -5,7 +5,7 @@
 const std = @import("std");
 pub const isa = @import("isa.zig");
 
-pub const version = "0.4.0";
+pub const version = "0.5.0";
 pub const version_major: u32 = 0;
 pub const version_minor: u32 = 4;
 pub const version_patch: u32 = 0;
