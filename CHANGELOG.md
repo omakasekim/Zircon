@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
 - `zircon_get_version` returned 0.4.0 (`0x000400`) in release 0.5.0. The packed number now comes from the version text that `zircon version` prints, so the two cannot differ again.
 - Stepping back over a store, a branch or a fence could undo an edit made with `zircon_set_reg` after the step: these instructions have no result register, but the immediate bits in its place were taken for one (`sw x0, 10(x0)` reset `a0`).
 
+### Changed
+- `zircon.wasm` rebuilt (26,402 bytes).
+
 ## [0.5.0] - 2026-12-24
 
 ### Fixed
