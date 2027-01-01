@@ -430,7 +430,8 @@ pub const CPU = struct {
         var undo: MemUndo = .{};
         const raw = std.mem.readInt(u32, self.ram[self.pc..][0..4], .little);
         const inst = isa.decode(raw);
-        // The only register an instruction can change is rd.
+        // The only register an instruction can change is rd. Formats without rd
+        // have immediate bits there; `dest` below says whether it is written.
         const old_rd = self.regs[inst.rd];
         const pc = self.pc;
         var next_pc = pc +% 4;
@@ -597,8 +598,8 @@ pub const CPU = struct {
         const slot = &self.history[self.history_head];
         slot.pc = pc;
         slot.full_regs = false;
-        slot.rd = inst.rd;
-        slot.old_rd = old_rd;
+        slot.rd = dest;
+        slot.old_rd = if (dest == 0) 0 else old_rd;
         slot.cycles = self.cycles;
         slot.inst_count = self.inst_count;
         slot.stats = self.stats;

@@ -451,6 +451,23 @@ test "step back undoes random instruction streams exactly, faults included" {
     }
 }
 
+test "stepping back over an instruction without a result keeps edited registers" {
+    const c = try newCpu();
+    defer testing.allocator.destroy(c);
+    // Stores and branches have immediate bits where other formats have rd.
+    try assemble(c, "sw x0, 10(x0)\nbeq x1, x0, 12\nsh x0, 21(x0)\necall");
+    for ([_]u5{ 10, 8, 21, 0 }) |rd_bits| {
+        const word = std.mem.readInt(u32, c.ram[c.pc..][0..4], .little);
+        try testing.expectEqual(rd_bits, @as(u5, @truncate(word >> 7)));
+        try testing.expect(try c.step());
+        for (1..32) |i| c.writeReg(@intCast(i), 0x900 + @as(u32, @intCast(i)));
+        try testing.expect(c.stepBack());
+        for (1..32) |i| try testing.expectEqual(0x900 + @as(u32, @intCast(i)), c.readReg(@intCast(i)));
+        for (1..32) |i| c.writeReg(@intCast(i), 0);
+        c.pc += 4;
+    }
+}
+
 test "saveSnapshot restores the whole register file" {
     const c = try newCpu();
     defer testing.allocator.destroy(c);
