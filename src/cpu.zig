@@ -6,9 +6,10 @@ const std = @import("std");
 pub const isa = @import("isa.zig");
 
 pub const version = "0.5.0";
-pub const version_major: u32 = 0;
-pub const version_minor: u32 = 4;
-pub const version_patch: u32 = 0;
+const semver = std.SemanticVersion.parse(version) catch unreachable;
+pub const version_major: u32 = semver.major;
+pub const version_minor: u32 = semver.minor;
+pub const version_patch: u32 = semver.patch;
 
 pub const RAM_SIZE: usize = 64 * 1024; // 64 KiB unified memory
 pub const MAX_HISTORY: usize = 256;

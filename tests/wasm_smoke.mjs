@@ -132,5 +132,8 @@ eq(z.zircon_hit_breakpoint(), 0, "hit_breakpoint cleared");
 eq(z.zircon_get_reg(1), 42, "final reg after resume");
 z.zircon_clear_breakpoints();
 
-eq(z.zircon_get_version(), 0x000400, "version");
+// The packed version is the one the command line tool prints.
+const cpuSource = readFileSync(new URL("../src/cpu.zig", import.meta.url), "utf8");
+const [major, minor, patch] = cpuSource.match(/version = "(\d+)\.(\d+)\.(\d+)"/).slice(1).map(Number);
+eq(z.zircon_get_version(), major << 16 | minor << 8 | patch, "version");
 console.log(`wasm smoke test: ${checks} checks passed (${bytes.length} bytes, ${Object.keys(v010).length + Object.keys(v020).length + Object.keys(v030).length} exports)`);

@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `zircon_get_version` returned 0.4.0 (`0x000400`) in release 0.5.0. The packed number now comes from the version text that `zircon version` prints, so the two cannot differ again.
+
 ## [0.5.0] - 2026-12-24
 
 ### Fixed
