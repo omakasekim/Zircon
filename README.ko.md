@@ -38,7 +38,7 @@ zig build test
 zig build -Doptimize=ReleaseSmall
 ```
 
-## 다음 릴리스(미출시)
+## 0.5.0 변경 사항
 
 - 코드 안의 정렬 패딩을 `nop`으로 채웁니다. 전에는 `.align`을 지나 실행하면 0 워드에서 불법 명령어로 멈췄습니다. `.data`나 `.text*`가 아닌 `.section` 뒤에서는 그대로 0입니다.
 - 0으로 시작하는 숫자는 GNU as와 LLVM처럼 8진수입니다(`010` = 8).

@@ -73,7 +73,7 @@ zig build wasm-smoke
 
 The WebAssembly module is always compiled with `ReleaseSmall`, whatever `-Doptimize` says. A prebuilt copy is kept at the repository root as `zircon.wasm`.
 
-## Unreleased
+## What is new in 0.5.0
 
 - Alignment padding in code is made of `nop`s, so a program can fall through `.align` (it used to hit zero words and stop with an illegal-instruction fault). After `.data` or a `.section` other than `.text*` it is still zeros.
 - A leading zero in a number means octal (`010` is 8), as in GNU as and LLVM; it was silently read as decimal.
