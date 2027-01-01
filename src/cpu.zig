@@ -5,7 +5,7 @@
 const std = @import("std");
 pub const isa = @import("isa.zig");
 
-pub const version = "0.5.0";
+pub const version = "0.5.1";
 const semver = std.SemanticVersion.parse(version) catch unreachable;
 pub const version_major: u32 = semver.major;
 pub const version_minor: u32 = semver.minor;
